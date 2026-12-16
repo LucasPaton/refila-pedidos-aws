@@ -1,23 +1,122 @@
 # API de pedidos com fila e deploy na AWS
 
-> Em construção.
+**API REST de pedidos em que o trabalho pesado sai da requisição e vai para uma fila SQS**
 
-## Objetivo
-API REST de pedidos em que o processamento pesado (pagamento simulado, envio de e-mail, nota) sai da requisição e vai para uma **fila**, processada por workers. O deploy é feito na **AWS** usando só o nível gratuito.
+[![CI](https://github.com/LucasPaton/api-pedidos-fila-aws/actions/workflows/ci.yml/badge.svg)](https://github.com/LucasPaton/api-pedidos-fila-aws/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-REST-009688?logo=fastapi&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![Amazon SQS](https://img.shields.io/badge/Amazon-SQS-FF9900?logo=amazonaws&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 
-## Tecnologias previstas
-- Laravel (PHP 8.3) ou FastAPI (Python 3.12)
-- PostgreSQL
-- Fila com RabbitMQ em desenvolvimento e Amazon SQS em produção
-- Docker e Docker Compose
-- Coleção do Postman com os testes da API
-- GitHub Actions: testes e deploy
-- AWS: EC2 ou ECS, RDS e SQS (nível gratuito)
+## Sobre
 
-## Roteiro
-- [ ] Modelo de dados e endpoints de pedidos
-- [ ] Fila e worker com novas tentativas e fila de mensagens mortas (DLQ)
-- [ ] Testes automatizados e coleção do Postman
-- [ ] Docker Compose para rodar tudo localmente
-- [ ] CI no GitHub Actions
-- [ ] Deploy na AWS com documentação de custos
+Ao criar um pedido, a API só grava no banco e publica uma mensagem na fila, respondendo
+`202 Accepted` na hora. Um **worker** consome a fila e executa as etapas lentas (pagamento,
+nota fiscal e e-mail, simuladas), levando o pedido a `processado` ou `falhou`.
+
+Pontos que o projeto demonstra:
+
+- **Processamento assíncrono** com Amazon SQS (LocalStack no desenvolvimento e no CI).
+- **Novas tentativas com backoff exponencial** e **DLQ** (fila de mensagens mortas) após 3 falhas.
+- **Idempotência**: a mesma mensagem entregue duas vezes não processa o pedido duas vezes.
+- Testes unitários, de integração e de ponta a ponta, todos rodando no GitHub Actions.
+- Infra como código (Terraform) e guia de deploy na AWS dentro do nível gratuito.
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+    C["Cliente"] -- "POST /pedidos" --> API["API FastAPI"]
+    API -- "1. grava 'pendente'" --> DB[("PostgreSQL")]
+    API -- "2. publica pedido_id" --> Q["SQS: pedidos"]
+    Q -- "3. consome" --> W["Worker"]
+    W -- "4. pendente -> processando -> processado/falhou" --> DB
+    W -. "falha: devolve com backoff" .-> Q
+    W -- "após 3 falhas" --> DLQ["SQS: pedidos-dlq"]
+    C -- "GET /pedidos/{id}" --> API
+```
+
+| Componente | Arquivo | Papel |
+|---|---|---|
+| API | `app/main.py` | Rotas, validação com Pydantic, responde 202 e publica na fila |
+| Banco | `app/db.py` | Consultas SQL parametrizadas; `reservar_pedido` garante a idempotência |
+| Fila | `app/fila.py` | Cliente boto3 do SQS (publicar, receber, backoff, DLQ) |
+| Worker | `app/worker.py` | Laço de consumo, retentativas e envio para a DLQ |
+| Etapas | `app/etapas.py` | Pagamento, nota fiscal e e-mail simulados |
+| Infra | `infra/main.tf`, `docs/deploy-aws.md` | Filas SQS e permissões na AWS; passo a passo da EC2 |
+| Testes | `tests/`, `scripts/teste_ponta_a_ponta.sh`, `postman/` | Unitários, integração, ponta a ponta e coleção Postman |
+
+## Como rodar
+
+Requisito: Docker com Docker Compose.
+
+```bash
+git clone https://github.com/LucasPaton/api-pedidos-fila-aws.git
+cd api-pedidos-fila-aws
+docker compose up -d --build --wait
+./scripts/teste_ponta_a_ponta.sh
+```
+
+Crie um pedido e consulte:
+
+```bash
+curl -X POST http://localhost:8000/pedidos -H 'Content-Type: application/json' \
+  -d '{"cliente":"Ana","descricao":"Teclado mecânico","valor":"249.90"}'
+curl http://localhost:8000/pedidos/1
+```
+
+Documentação interativa: <http://localhost:8000/docs>. Para desligar: `docker compose down -v`.
+
+## Rotas da API
+
+| Método | Rota | Descrição |
+|---|---|---|
+| POST | `/pedidos` | Cria o pedido (`cliente`, `descricao`, `valor`) e responde 202 com status `pendente` |
+| GET | `/pedidos/{id}` | Consulta um pedido (404 se não existir) |
+| GET | `/pedidos?status=` | Lista por status: `pendente`, `processando`, `processado` ou `falhou` |
+| GET | `/saude` | Verifica banco e fila |
+| GET | `/dlq` | Quantidade de mensagens na fila de mensagens mortas |
+
+`simular_falha: true` no corpo do POST faz o pagamento falhar, para demonstrar retentativas e DLQ.
+A coleção do Postman está em `postman/api-pedidos.postman_collection.json`.
+
+## Decisões
+
+- **Um só tipo de fila (SQS).** O LocalStack imita o SQS localmente, então o código é o mesmo
+  no computador, no CI e na AWS; só muda a variável `SQS_ENDPOINT_URL`.
+- **Idempotência no banco.** O worker só processa quem consegue mudar o pedido de `pendente` para
+  `processando` (`UPDATE ... WHERE status = 'pendente'`). Uma entrega repetida não encontra
+  `pendente` e é descartada.
+- **Backoff com a visibilidade da mensagem.** Em caso de falha o worker usa
+  `ChangeMessageVisibility` (espera 1x, 2x, 4x a base); a contagem de entregas vem do próprio SQS.
+- **DLQ enviada pelo worker.** Na última tentativa o worker grava `falhou` no banco e publica na
+  DLQ, assim o status do pedido e a fila nunca ficam em desacordo.
+- **Postgres na EC2** no guia de deploy, para ficar no nível gratuito sem surpresas (RDS é a alternativa).
+
+Simplificações assumidas: sem autenticação, sem migrações (a tabela é criada na inicialização),
+sem padrão outbox (se a fila cair logo após gravar o pedido, ele é marcado `falhou` e a API
+responde 503) e um pedido preso em `processando` por queda do worker não é recuperado automaticamente.
+
+## Testes
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+ruff check . && ruff format --check .
+pytest                                   # unitários (sem banco nem fila)
+
+docker compose up -d --wait postgres localstack
+INTEGRACAO=1 pytest tests/test_integracao.py   # banco e SQS reais
+```
+
+O teste de ponta a ponta (`scripts/teste_ponta_a_ponta.sh`) cria pedidos, espera o worker, confere
+os status, força uma falha e confere que ela foi para a DLQ. O CI (`.github/workflows/ci.yml`)
+roda tudo isso a cada push.
+
+## Próximos passos
+
+- Executar o deploy na AWS seguindo `docs/deploy-aws.md` e registrar a URL de demonstração.
+- Padrão outbox para não perder mensagem se a fila falhar.
+- Recuperar pedidos presos em `processando`.
+- Autenticação e paginação na listagem.
