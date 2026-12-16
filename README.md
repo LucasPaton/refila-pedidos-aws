@@ -1,10 +1,10 @@
-# Esteira
+# ReFila
 
-**API de pedidos com fila e deploy na AWS**: cada pedido entra na esteira e passa por pagamento, nota fiscal e e-mail sem travar a API.
+**API de pedidos com fila e deploy na AWS**: o pedido passa por pagamento, nota fiscal e e-mail sem travar a API e, se algo falha, volta para a fila e tenta de novo.
 
 **API REST de pedidos em que o trabalho pesado sai da requisição e vai para uma fila SQS**
 
-[![CI](https://github.com/LucasPaton/esteira-pedidos-fila-aws/actions/workflows/ci.yml/badge.svg)](https://github.com/LucasPaton/esteira-pedidos-fila-aws/actions/workflows/ci.yml)
+[![CI](https://github.com/LucasPaton/refila-pedidos-aws/actions/workflows/ci.yml/badge.svg)](https://github.com/LucasPaton/refila-pedidos-aws/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-REST-009688?logo=fastapi&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
@@ -54,8 +54,8 @@ flowchart LR
 Requisito: Docker com Docker Compose.
 
 ```bash
-git clone https://github.com/LucasPaton/esteira-pedidos-fila-aws.git
-cd esteira-pedidos-fila-aws
+git clone https://github.com/LucasPaton/refila-pedidos-aws.git
+cd refila-pedidos-aws
 docker compose up -d --build --wait
 ./scripts/teste_ponta_a_ponta.sh
 ```
