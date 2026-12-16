@@ -19,7 +19,7 @@ def tratar_mensagem(mensagem):
     pedido = db.reservar_pedido(pedido_id)
     if pedido is None:
         # Já processado (ou em processamento): mensagem duplicada, descarta.
-        # ponytail: se o worker morrer com o pedido 'processando', ele fica preso; um job
+        # Limitação conhecida: se o worker morrer com o pedido 'processando', ele fica preso; um job
         # que devolva 'processando' antigo para 'pendente' resolveria.
         fila.apagar(mensagem)
         return "ignorada"

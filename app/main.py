@@ -35,7 +35,7 @@ def criar_pedido(novo: PedidoNovo):
     try:
         fila.publicar_pedido(pedido["id"])
     except Exception as erro:
-        # ponytail: sem outbox; se a fila cair o pedido fica 'falhou' e o cliente tenta de novo.
+        # Limitação conhecida: sem outbox; se a fila cair o pedido fica 'falhou' e o cliente tenta de novo.
         db.marcar_falhou(pedido["id"], 0, f"não foi possível publicar na fila: {erro}")
         raise HTTPException(503, "Fila indisponível, tente novamente") from erro
     return pedido
