@@ -13,8 +13,10 @@ _urls = {}
 def cliente():
     global _cliente
     if _cliente is None:
-        # Região e credenciais vêm das variáveis AWS_* (ou do papel IAM na AWS).
-        _cliente = boto3.client("sqs", endpoint_url=config.SQS_ENDPOINT_URL)
+        # Credenciais vêm das variáveis AWS_* (ou do papel IAM na AWS).
+        _cliente = boto3.client(
+            "sqs", region_name=config.AWS_REGION, endpoint_url=config.SQS_ENDPOINT_URL
+        )
     return _cliente
 
 
