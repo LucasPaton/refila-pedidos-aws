@@ -56,3 +56,30 @@ jobs:
 
       - run: docker compose down -v
         if: always()
+
+  terraform-e-compose-prod:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive -diff
+      - run: terraform init -backend=false
+      - run: terraform validate
+      - name: Compose de produção é válido
+        working-directory: .
+        env:
+          POSTGRES_PASSWORD: teste
+          AWS_REGION: us-east-1
+          IMAGEM: ghcr.io/exemplo/imagem:latest
+        run: docker compose -f deploy/docker-compose.prod.yml config --quiet
+
+  imagem-e-deploy:
+    needs: [integracao-e-ponta-a-ponta, terraform-e-compose-prod]
+    uses: ./.github/workflows/deploy.yml
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
