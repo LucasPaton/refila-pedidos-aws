@@ -13,7 +13,7 @@ A API grava o pedido, publica na fila SQS e responde `202`. Um worker processa a
 com novas tentativas e, depois de 3 falhas, manda para a DLQ. Roda inteiro com um
 `docker compose up` (LocalStack no lugar da AWS) e o mesmo código vai para a AWS.
 
-**[Arquitetura](#arquitetura) · [Como rodar](#como-rodar) · [Deploy na AWS](docs/deploy-aws.md) · [Testes e CI](#testes-e-ci)**
+**[Arquitetura](#arquitetura) · [Deploy na AWS](#deploy-na-aws) · [Como rodar](#como-rodar) · [Testes e CI](#testes-e-ci)**
 
 ![Arquitetura: cliente, API, fila SQS com nova tentativa por backoff, worker, DLQ e PostgreSQL](docs/arquitetura.svg)
 
@@ -29,7 +29,7 @@ nota fiscal e e-mail, simuladas), levando o pedido a `processado` ou `falhou`.
 - **Novas tentativas com backoff exponencial** e **DLQ** (fila de mensagens mortas) após 3 falhas.
 - **Idempotência**: a mesma mensagem entregue duas vezes não processa o pedido duas vezes.
 - **Testes unitários, de integração e de ponta a ponta**, todos rodando no GitHub Actions.
-- **Pronto para a AWS**: infra como código (Terraform) e [guia de deploy](docs/deploy-aws.md) dentro do nível gratuito.
+- **Deploy na AWS**: infra como código (Terraform) e deploy automático (EC2 + SQS) pelo GitHub Actions com OIDC; veja [Deploy na AWS](#deploy-na-aws).
 
 ## Arquitetura
 
@@ -52,8 +52,39 @@ flowchart LR
 | Fila | `app/fila.py` | Cliente boto3 do SQS (publicar, receber, backoff, DLQ) |
 | Worker | `app/worker.py` | Laço de consumo, retentativas e envio para a DLQ |
 | Etapas | `app/etapas.py` | Pagamento, nota fiscal e e-mail simulados |
-| Infra | `infra/main.tf`, `docs/deploy-aws.md` | Filas SQS e permissões na AWS; passo a passo da EC2 |
+| Infra | `infra/`, `deploy/`, `.github/workflows/deploy.yml` | EC2, filas SQS, IAM/OIDC e orçamento; compose de produção; deploy via SSM |
 | Testes | `tests/`, `scripts/teste_ponta_a_ponta.sh`, `postman/` | Unitários, integração, ponta a ponta e coleção Postman |
+
+## Deploy na AWS
+
+Pronto para rodar, aguardando a conta. Guia passo a passo (conta, Terraform, deploy, logs, custos e
+como destruir): [`docs/deploy-aws.md`](docs/deploy-aws.md).
+
+> **Deploy demonstrativo, não permanente.** A subida na AWS existe para comprovar o deploy real
+> (portfólio): a infraestrutura é criada dentro do plano gratuito, a aplicação é testada de ponta a
+> ponta na nuvem, as evidências ficam registradas em [`docs/evidencias-aws/`](docs/evidencias-aws/)
+> e tudo é apagado com `terraform destroy`. Não há intenção de manter o serviço no ar pagando.
+> Para ver funcionando a qualquer momento, rode localmente com Docker Compose (seção "Como rodar").
+
+```mermaid
+flowchart LR
+    GH["GitHub Actions"] -- "build arm64" --> GHCR["GHCR"]
+    GH -- "OIDC + SSM send-command" --> EC2
+    U["Internet"] -- "HTTP :80" --> EC2
+    subgraph AWS["AWS (VPC default)"]
+        subgraph EC2["EC2 t4g.small: Docker Compose"]
+            API["api"] & W["worker"] --> PG[("postgres")]
+        end
+        API --> Q["SQS pedidos"] --> W
+        W --> DLQ["SQS pedidos-dlq"]
+        SSM["Parameter Store: senha"] -.-> EC2
+    end
+    GHCR -. "pull" .-> EC2
+```
+
+O CI compila a imagem `linux/arm64` em todo push, publica no GHCR na `main` e, se a variável
+`AWS_ROLE_ARN` existir no repositório, atualiza a EC2 com `docker compose pull && up -d`.
+Um orçamento de US$ 10/mês avisa por e-mail antes de qualquer surpresa.
 
 ## Como rodar
 
@@ -116,7 +147,8 @@ roda tudo isso a cada push.
   `ChangeMessageVisibility` (espera 1x, 2x, 4x a base); a contagem de entregas vem do próprio SQS.
 - **DLQ enviada pelo worker.** Na última tentativa o worker grava `falhou` no banco e publica na
   DLQ, assim o status do pedido e a fila nunca ficam em desacordo.
-- **Postgres na EC2** no guia de deploy, para ficar no nível gratuito sem surpresas (RDS é a alternativa).
+- **Tudo numa EC2 ARM** (API, worker e Postgres em Compose), sem RDS, NAT Gateway nem Load Balancer,
+  para caber no plano gratuito; deploy por SSM, sem SSH aberto e sem chave da AWS guardada no GitHub.
 
 ## Limitações e próximos passos
 
@@ -124,7 +156,7 @@ Simplificações assumidas: sem autenticação, sem migrações (a tabela é cri
 sem padrão outbox (se a fila cair logo após gravar o pedido, ele é marcado `falhou` e a API
 responde 503) e um pedido preso em `processando` por queda do worker não é recuperado automaticamente.
 
-- Executar o deploy na AWS seguindo `docs/deploy-aws.md` e registrar a URL de demonstração.
+- Rodar o deploy demonstrativo na AWS (`docs/deploy-aws.md`, roteiro "Subir, registrar e destruir"), guardar as evidências em `docs/evidencias-aws/` e destruir tudo.
 - Padrão outbox para não perder mensagem se a fila falhar.
 - Recuperar pedidos presos em `processando`.
 - Autenticação e paginação na listagem.
