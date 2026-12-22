@@ -1,29 +1,35 @@
-# ReFila
+<p align="center"><img src="docs/banner.svg" width="100%" alt="ReFila: pedidos em fila com novas tentativas e DLQ, prontos para a AWS"></p>
 
-**API de pedidos com fila e deploy na AWS**: o pedido passa por pagamento, nota fiscal e e-mail sem travar a API e, se algo falha, volta para a fila e tenta de novo.
+<p align="center">
+  <a href="https://github.com/LucasPaton/refila-pedidos-aws/actions/workflows/ci.yml"><img src="https://github.com/LucasPaton/refila-pedidos-aws/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <img src="https://img.shields.io/badge/Python_3.12-0F172A?style=flat-square&logo=python&logoColor=FB923C" alt="Python 3.12">
+  <img src="https://img.shields.io/badge/FastAPI-0F172A?style=flat-square&logo=fastapi&logoColor=FB923C" alt="FastAPI">
+  <img src="https://img.shields.io/badge/PostgreSQL_16-0F172A?style=flat-square&logo=postgresql&logoColor=FB923C" alt="PostgreSQL 16">
+  <img src="https://img.shields.io/badge/Terraform-0F172A?style=flat-square&logo=terraform&logoColor=FB923C" alt="Terraform">
+</p>
 
-**API REST de pedidos em que o trabalho pesado sai da requisição e vai para uma fila SQS**
+**O pedido é aceito na hora e o trabalho pesado vai para uma fila: se pagamento, nota fiscal ou e-mail falham, ele volta para a fila e tenta de novo.**
+A API grava o pedido, publica na fila SQS e responde `202`. Um worker processa as etapas lentas
+com novas tentativas e, depois de 3 falhas, manda para a DLQ. Roda inteiro com um
+`docker compose up` (LocalStack no lugar da AWS) e o mesmo código vai para a AWS.
 
-[![CI](https://github.com/LucasPaton/refila-pedidos-aws/actions/workflows/ci.yml/badge.svg)](https://github.com/LucasPaton/refila-pedidos-aws/actions/workflows/ci.yml)
-![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-REST-009688?logo=fastapi&logoColor=white)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
-![Amazon SQS](https://img.shields.io/badge/Amazon-SQS-FF9900?logo=amazonaws&logoColor=white)
-![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
+**[Arquitetura](#arquitetura) · [Como rodar](#como-rodar) · [Deploy na AWS](docs/deploy-aws.md) · [Testes e CI](#testes-e-ci)**
 
-## Sobre
+![Arquitetura: cliente, API, fila SQS com nova tentativa por backoff, worker, DLQ e PostgreSQL](docs/arquitetura.svg)
+
+## Visão geral
 
 Ao criar um pedido, a API só grava no banco e publica uma mensagem na fila, respondendo
 `202 Accepted` na hora. Um **worker** consome a fila e executa as etapas lentas (pagamento,
 nota fiscal e e-mail, simuladas), levando o pedido a `processado` ou `falhou`.
 
-Pontos que o projeto demonstra:
+## O que o projeto demonstra
 
 - **Processamento assíncrono** com Amazon SQS (LocalStack no desenvolvimento e no CI).
 - **Novas tentativas com backoff exponencial** e **DLQ** (fila de mensagens mortas) após 3 falhas.
 - **Idempotência**: a mesma mensagem entregue duas vezes não processa o pedido duas vezes.
-- Testes unitários, de integração e de ponta a ponta, todos rodando no GitHub Actions.
-- Infra como código (Terraform) e guia de deploy na AWS dentro do nível gratuito.
+- **Testes unitários, de integração e de ponta a ponta**, todos rodando no GitHub Actions.
+- **Pronto para a AWS**: infra como código (Terraform) e [guia de deploy](docs/deploy-aws.md) dentro do nível gratuito.
 
 ## Arquitetura
 
@@ -70,7 +76,7 @@ curl http://localhost:8000/pedidos/1
 
 Documentação interativa: <http://localhost:8000/docs>. Para desligar: `docker compose down -v`.
 
-## Rotas da API
+### Rotas da API
 
 | Método | Rota | Descrição |
 |---|---|---|
@@ -83,24 +89,7 @@ Documentação interativa: <http://localhost:8000/docs>. Para desligar: `docker 
 `simular_falha: true` no corpo do POST faz o pagamento falhar, para demonstrar retentativas e DLQ.
 A coleção do Postman está em `postman/api-pedidos.postman_collection.json`.
 
-## Decisões
-
-- **Um só tipo de fila (SQS).** O LocalStack imita o SQS localmente, então o código é o mesmo
-  no computador, no CI e na AWS; só muda a variável `SQS_ENDPOINT_URL`.
-- **Idempotência no banco.** O worker só processa quem consegue mudar o pedido de `pendente` para
-  `processando` (`UPDATE ... WHERE status = 'pendente'`). Uma entrega repetida não encontra
-  `pendente` e é descartada.
-- **Backoff com a visibilidade da mensagem.** Em caso de falha o worker usa
-  `ChangeMessageVisibility` (espera 1x, 2x, 4x a base); a contagem de entregas vem do próprio SQS.
-- **DLQ enviada pelo worker.** Na última tentativa o worker grava `falhou` no banco e publica na
-  DLQ, assim o status do pedido e a fila nunca ficam em desacordo.
-- **Postgres na EC2** no guia de deploy, para ficar no nível gratuito sem surpresas (RDS é a alternativa).
-
-Simplificações assumidas: sem autenticação, sem migrações (a tabela é criada na inicialização),
-sem padrão outbox (se a fila cair logo após gravar o pedido, ele é marcado `falhou` e a API
-responde 503) e um pedido preso em `processando` por queda do worker não é recuperado automaticamente.
-
-## Testes
+## Testes e CI
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
@@ -116,9 +105,30 @@ O teste de ponta a ponta (`scripts/teste_ponta_a_ponta.sh`) cria pedidos, espera
 os status, força uma falha e confere que ela foi para a DLQ. O CI (`.github/workflows/ci.yml`)
 roda tudo isso a cada push.
 
-## Próximos passos
+## Decisões técnicas
+
+- **Um só tipo de fila (SQS).** O LocalStack imita o SQS localmente, então o código é o mesmo
+  no computador, no CI e na AWS; só muda a variável `SQS_ENDPOINT_URL`.
+- **Idempotência no banco.** O worker só processa quem consegue mudar o pedido de `pendente` para
+  `processando` (`UPDATE ... WHERE status = 'pendente'`). Uma entrega repetida não encontra
+  `pendente` e é descartada.
+- **Backoff com a visibilidade da mensagem.** Em caso de falha o worker usa
+  `ChangeMessageVisibility` (espera 1x, 2x, 4x a base); a contagem de entregas vem do próprio SQS.
+- **DLQ enviada pelo worker.** Na última tentativa o worker grava `falhou` no banco e publica na
+  DLQ, assim o status do pedido e a fila nunca ficam em desacordo.
+- **Postgres na EC2** no guia de deploy, para ficar no nível gratuito sem surpresas (RDS é a alternativa).
+
+## Limitações e próximos passos
+
+Simplificações assumidas: sem autenticação, sem migrações (a tabela é criada na inicialização),
+sem padrão outbox (se a fila cair logo após gravar o pedido, ele é marcado `falhou` e a API
+responde 503) e um pedido preso em `processando` por queda do worker não é recuperado automaticamente.
 
 - Executar o deploy na AWS seguindo `docs/deploy-aws.md` e registrar a URL de demonstração.
 - Padrão outbox para não perder mensagem se a fila falhar.
 - Recuperar pedidos presos em `processando`.
 - Autenticação e paginação na listagem.
+
+## Autor
+
+Lucas Paton · [LinkedIn](https://www.linkedin.com/in/lucas-paton-120620268) · [GitHub](https://github.com/LucasPaton)

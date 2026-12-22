@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="420" viewBox="0 0 1280 420" role="img" aria-label="Arquitetura do ReFila: o cliente cria o pedido na API, que grava no PostgreSQL e publica na fila SQS; o worker consome, devolve à fila com backoff em caso de falha e envia para a DLQ após 3 falhas" font-family="-apple-system, 'Segoe UI', Inter, Roboto, 'Helvetica Neue', Arial, sans-serif">
+<title>Arquitetura do ReFila: API, fila SQS com novas tentativas, worker e DLQ</title>
+<defs>
+  <marker id="seta" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#94A3B8"/></marker>
+  <marker id="seta-l" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#FB923C"/></marker>
+  <marker id="seta-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#38BDF8"/></marker>
+</defs>
+<rect width="1280" height="420" rx="16" fill="#0F172A"/>
+
+<!-- caixas -->
+<g fill="#111C33" stroke="#334155" stroke-width="2">
+  <rect x="48" y="136" width="152" height="80" rx="12"/>
+  <rect x="280" y="136" width="176" height="80" rx="12"/>
+  <rect x="856" y="136" width="176" height="80" rx="12"/>
+</g>
+<rect x="536" y="128" width="240" height="96" rx="12" fill="#111C33" stroke="#FB923C" stroke-width="2"/>
+<g fill="none" stroke="#FB923C" stroke-width="3">
+  <rect x="560" y="176" width="36" height="32" rx="6"/><rect x="604" y="176" width="36" height="32" rx="6"/>
+  <rect x="648" y="176" width="36" height="32" rx="6"/><rect x="692" y="176" width="36" height="32" rx="6"/>
+</g>
+<rect x="736" y="172" width="24" height="40" rx="6" fill="#FB923C"/>
+<rect x="1112" y="136" width="128" height="80" rx="12" fill="#111C33" stroke="#38BDF8" stroke-width="2"/>
+<g>
+  <ellipse cx="656" cy="300" rx="80" ry="16" fill="#111C33" stroke="#334155" stroke-width="2"/>
+  <path d="M576 300v56c0 9 36 16 80 16s80-7 80-16v-56" fill="#111C33" stroke="#334155" stroke-width="2"/>
+  <ellipse cx="656" cy="300" rx="80" ry="16" fill="none" stroke="#334155" stroke-width="2"/>
+</g>
+
+<!-- textos das caixas -->
+<g text-anchor="middle" fill="#F8FAFC" font-size="16" font-weight="600">
+  <text x="124" y="172">Cliente</text>
+  <text x="368" y="172">API FastAPI</text>
+  <text x="656" y="160">SQS: pedidos</text>
+  <text x="944" y="172">Worker</text>
+  <text x="1176" y="172" fill="#38BDF8">DLQ</text>
+  <text x="656" y="344">PostgreSQL</text>
+</g>
+<g text-anchor="middle" fill="#94A3B8" font-size="14">
+  <text x="124" y="196">POST /pedidos</text>
+  <text x="368" y="196">responde 202 na hora</text>
+  <text x="944" y="196">pagamento, NF, e-mail</text>
+  <text x="1176" y="196">pedidos-dlq</text>
+  <text x="656" y="364">status do pedido</text>
+</g>
+
+<!-- setas -->
+<g stroke="#94A3B8" stroke-width="2" fill="none" marker-end="url(#seta)">
+  <path d="M200 176H272"/>
+  <path d="M456 176H528"/>
+  <path d="M776 176H848"/>
+  <path d="M400 216V320H568"/>
+  <path d="M912 216V320H744"/>
+</g>
+<path d="M1032 176H1104" stroke="#38BDF8" stroke-width="2" fill="none" marker-end="url(#seta-a)"/>
+<path d="M944 136C944 56 656 56 656 120" stroke="#FB923C" stroke-width="2.5" stroke-dasharray="6 6" fill="none" marker-end="url(#seta-l)"/>
+
+<!-- rótulos das setas -->
+<g font-size="14" fill="#94A3B8">
+  <text x="492" y="164" text-anchor="middle">publica</text>
+  <text x="812" y="164" text-anchor="middle">consome</text>
+  <text x="484" y="308" text-anchor="middle">grava "pendente"</text>
+  <text x="828" y="308" text-anchor="middle">processado ou falhou</text>
+  <text x="1068" y="236" text-anchor="middle" fill="#38BDF8">após 3 falhas</text>
+  <text x="800" y="48" text-anchor="middle" fill="#FB923C" font-weight="600">falhou? volta para a fila com backoff (1x, 2x, 4x)</text>
+</g>
+</svg>
