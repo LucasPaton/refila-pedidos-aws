@@ -35,6 +35,18 @@ flowchart LR
 | Provedor OIDC + papel de deploy | O GitHub Actions entra na AWS sem chave guardada; só pode mandar comando para esta EC2. |
 | Budget mensal de US$ 10 | Alerta por e-mail em 80% do gasto real e em 100% do previsto. |
 
+## Objetivo: subir, registrar e destruir
+
+Este deploy é **demonstrativo, para portfólio**. A ideia não é manter o serviço no ar (isso custaria
+cerca de US$ 15-20/mês depois do plano gratuito), e sim provar que ele roda de verdade na AWS:
+
+1. Criar a infraestrutura com o Terraform e fazer o primeiro deploy (passos 1 a 6).
+2. Testar na nuvem: criar pedidos, ver o worker processar, forçar uma falha e conferir a DLQ.
+3. Registrar evidências em `docs/evidencias-aws/` (veja o roteiro no fim deste guia).
+4. Rodar `terraform destroy` no mesmo dia e conferir no *Billing* que nada ficou ligado.
+
+Tudo isso cabe com folga nos créditos do plano gratuito: nenhuma cobrança.
+
 ## Custos esperados
 
 - **No plano gratuito** (conta nova, 6 meses ou até acabarem os créditos): a AWS **não cobra**; o uso
@@ -165,3 +177,17 @@ no dia seguinte em *Billing* -> *Bills* que nada ficou cobrando.
 - Sem HTTPS: para isso, um domínio + Caddy/Let's Encrypt na própria EC2 resolve sem Load Balancer.
 - Postgres sem backup automático: snapshot do volume EBS ou `pg_dump` agendado se os dados importarem.
 - Mudar `infra/user_data.sh` recria a EC2 (e apaga o banco).
+
+## Roteiro de evidências (antes do destroy)
+
+Salve em `docs/evidencias-aws/` (sem dados pessoais, sem ID da conta, sem ARN completo):
+
+- `saida-terraform-apply.txt`: o resumo final do `terraform apply` (`Apply complete! Resources: N added`), com IDs de conta mascarados;
+- `api-docs.png`: a página `/docs` da API aberta pela URL pública;
+- `pedido-processado.txt`: um `curl` criando um pedido e outro consultando, já com status `processado`;
+- `dlq.txt`: um pedido com `simular_falha: true` e o `GET /dlq` mostrando a mensagem na fila de mensagens mortas;
+- `deploy-actions.png`: o run do GitHub Actions com o job de deploy verde;
+- `saida-terraform-destroy.txt`: o `Destroy complete!`.
+
+Depois, atualize a seção "Deploy na AWS" do README com a data em que o teste foi feito.
+
