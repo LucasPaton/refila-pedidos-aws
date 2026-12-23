@@ -71,7 +71,7 @@ jobs:
       - name: Compose de produção é válido
         working-directory: .
         env:
-          POSTGRES_PASSWORD: teste
+          POSTGRES_PASSWORD: ${{ github.run_id }}  # só para validar a sintaxe; nenhuma senha fixa no repositório
           AWS_REGION: us-east-1
           IMAGEM: ghcr.io/exemplo/imagem:latest
         run: docker compose -f deploy/docker-compose.prod.yml config --quiet
