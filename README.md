@@ -63,8 +63,10 @@ Requisito: Docker com Docker Compose.
 git clone https://github.com/LucasPaton/refila-pedidos-aws.git
 cd refila-pedidos-aws
 docker compose up -d --build --wait
-./scripts/teste_ponta_a_ponta.sh
+./scripts/teste_ponta_a_ponta.sh   # precisa de jq
 ```
+
+No Windows (PowerShell), use `.\scripts\teste_ponta_a_ponta.ps1`, que não precisa de `jq`.
 
 Crie um pedido e consulte:
 
